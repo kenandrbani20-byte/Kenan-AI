@@ -76,7 +76,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, history }),
         });
-        const data = await res.json();
+        const text = await res.text();
+const data = JSON.parse(text);
         loading.remove();
         if (!res.ok) throw new Error(data.error || "حدث خطأ");
         addMsg(data.reply, "assistant");
