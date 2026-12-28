@@ -71,7 +71,7 @@
       chat.scrollTop = chat.scrollHeight;
 
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch(AQ.Ab8RN6IhTpr5xSUQGwoz5ucL4JUVhUkbdml7zBziUWbd_Ok7-Q
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, history }),
