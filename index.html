@@ -28,7 +28,7 @@
     <div class="badge">مطور من كنان</div>
   </header>
 
-  <main id="chat">
+  <main id="chat" role="log" aria-live="polite">
     <div class="msg bot">أهلاً بك! اسألني أي سؤال عام أو عن دراستك أو أفكارك.</div>
   </main>
 
@@ -55,6 +55,19 @@
       chat.scrollTop = chat.scrollHeight;
     }
 
+    // Vercel returns HTML/plain-text pages for timeouts and crashes, so never assume JSON.
+    async function parseResponse(res) {
+      const raw = await res.text();
+      if (!raw) return {};
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch {
+        if (res.status === 504) return { error: "انتهت مهلة الرد، حاول مرة أخرى" };
+        return { error: res.ok ? "رد غير صالح من الخادم" : `حدث خطأ في الخادم (${res.status})` };
+      }
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = input.value.trim();
@@ -71,16 +84,26 @@
       chat.scrollTop = chat.scrollHeight;
 
       try {
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, history }),
-        });
-        const data = await res.json();
+        let res;
+        try {
+          res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ message: text, history }),
+          });
+        } catch {
+          throw new Error("تعذر الاتصال بالخادم، تحقق من الإنترنت");
+        }
+
+        const data = await parseResponse(res);
+        if (!res.ok) throw new Error(data.error || `حدث خطأ في الخادم (${res.status})`);
+
+        const reply = typeof data.reply === "string" ? data.reply.trim() : "";
+        if (!reply) throw new Error("وصل رد فارغ من الخادم");
+
         loading.remove();
-        if (!res.ok) throw new Error(data.error || "حدث خطأ");
-        addMsg(data.reply, "assistant");
-        history.push({ role: "user", content: text }, { role: "assistant", content: data.reply });
+        addMsg(reply, "assistant");
+        history.push({ role: "user", content: text }, { role: "assistant", content: reply });
       } catch (err) {
         loading.remove();
         addMsg("تعذر الحصول على رد حالياً: " + err.message, "assistant");
