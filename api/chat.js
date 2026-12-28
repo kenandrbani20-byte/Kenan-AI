@@ -105,7 +105,9 @@ module.exports = async function handler(req, res) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: toGeminiContents(history, message),
-        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 },
+        // Gemini 3 models count internal thinking against maxOutputTokens and
+        // recommend the default temperature, so only raise the token budget.
+        generationConfig: { maxOutputTokens: 8192 },
       }),
       signal: controller.signal,
     });
@@ -121,15 +123,22 @@ module.exports = async function handler(req, res) {
 
     const candidate = data && data.candidates && data.candidates[0];
     const reply = candidate && candidate.content && Array.isArray(candidate.content.parts)
-      ? candidate.content.parts.map((p) => p.text || "").join("").trim()
+      ? candidate.content.parts
+          .filter((p) => p && !p.thought && typeof p.text === "string")
+          .map((p) => p.text)
+          .join("")
+          .trim()
       : "";
 
     if (!reply) {
+      const finishReason = candidate && candidate.finishReason;
       const blocked = (data && data.promptFeedback && data.promptFeedback.blockReason) ||
-        (candidate && candidate.finishReason === "SAFETY");
-      return sendJson(res, 502, {
-        error: blocked ? "لا يمكنني الإجابة على هذا الطلب" : "لم يصل رد من النموذج",
-      });
+        ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"].includes(finishReason);
+      console.error("Gemini returned no text", { finishReason, blockReason: data && data.promptFeedback && data.promptFeedback.blockReason });
+      let error = "لم يصل رد من النموذج";
+      if (blocked) error = "لا يمكنني الإجابة على هذا الطلب";
+      else if (finishReason === "MAX_TOKENS") error = "الرد طويل جداً، حاول تبسيط السؤال";
+      return sendJson(res, 502, { error });
     }
 
     return sendJson(res, 200, { reply });
